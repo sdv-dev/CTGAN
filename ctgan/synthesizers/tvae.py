@@ -208,6 +208,32 @@ class TVAE(BaseSynthesizer):
                     iterator_description.format(loss=_format_score(loss.detach().cpu().item()))
                 )
 
+    def _apply_activate(self, data):
+        """Apply the proper activation function to the output of the decoder.
+
+        The training loss treats ``tanh`` spans as continuous values compared against
+        ``torch.tanh(recon_x)`` and ``softmax`` spans as raw logits passed to
+        ``cross_entropy``. Sampling must mirror this: ``tanh`` spans go through
+        ``torch.tanh`` while ``softmax`` spans are drawn as categorical samples from
+        the softmax of the raw logits, mirroring how ``CTGAN._apply_activate`` handles
+        them (and how the training loss interprets them).
+        """
+        data_t = []
+        st = 0
+        for column_info in self.transformer.output_info_list:
+            for span_info in column_info:
+                ed = st + span_info.dim
+                if span_info.activation_fn == 'tanh':
+                    data_t.append(torch.tanh(data[:, st:ed]))
+                else:
+                    probs = torch.softmax(data[:, st:ed], dim=1)
+                    picked = torch.multinomial(probs, num_samples=1)
+                    data_t.append(torch.zeros_like(probs).scatter_(1, picked, 1.0))
+
+                st = ed
+
+        return torch.cat(data_t, dim=1)
+
     @random_state
     def sample(self, samples):
         """Sample data similar to the training data.
@@ -228,7 +254,7 @@ class TVAE(BaseSynthesizer):
             std = mean + 1
             noise = torch.normal(mean=mean, std=std).to(self._device)
             fake, sigmas = self.decoder(noise)
-            fake = torch.tanh(fake)
+            fake = self._apply_activate(fake)
             data.append(fake.detach().cpu().numpy())
 
         data = np.concatenate(data, axis=0)
