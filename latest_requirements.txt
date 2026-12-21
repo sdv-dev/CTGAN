@@ -1,5 +1,5 @@
 numpy==2.5.5
 pandas==2.3.3
 rdt==2.1.0
-torch==2.15.0
-tqdm==4.70.1
+torch==2.16.0
+tqdm==4.70.2
